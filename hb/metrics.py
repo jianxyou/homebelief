@@ -122,6 +122,44 @@ def all_subsets(rank, nll, arrays, none_act=0, n_boot=1000, seed=0):
                 for name, mask in standard_subsets(arrays, none_act).items())
 
 
+def auc(score, positive):
+    """Area under the ROC curve: the probability that a positive query scores above a negative one
+    (ties count one half).  None when one of the two classes is empty."""
+    score = np.asarray(score, dtype=np.float64).reshape(-1)
+    positive = np.asarray(positive).astype(bool).reshape(-1)
+    n_pos = int(positive.sum())
+    n_neg = int(positive.size - n_pos)
+    if n_pos == 0 or n_neg == 0:
+        return None
+    _, inverse, counts = np.unique(score, return_inverse=True, return_counts=True)
+    end = np.cumsum(counts)
+    rank = ((end - counts) + end + 1) / 2.0             # average 1-based rank of each distinct score
+    return float((rank[inverse.reshape(-1)][positive].sum() - n_pos * (n_pos + 1) / 2.0) / (n_pos * n_neg))
+
+
+def away_scores(probs, arrays):
+    """Per query: 1 - P(usual location), the belief that the object has LEFT its usual place.
+    A usual location that is not a candidate (it is in the fresh glimpse) has probability 0."""
+    at_usual = (arrays["cand"] == arrays["usual"][:, None]) & (arrays["cand"] >= 0)
+    return 1.0 - (np.asarray(probs, dtype=np.float64) * at_usual).sum(axis=1)
+
+
+def add_auc_away(subset_metrics, probs, arrays, none_act=0):
+    """Add ``auc_away`` to the subsets 'all' and 'p=...' of one test set, as {"mean": value} like the
+    other metrics: the AUC of 1 - P(usual location) for the label truth != usual (None when the set
+    holds only one of the two cases).  Returns the per-query scores."""
+    score = away_scores(probs, arrays)
+    away = np.asarray(arrays["moved_from_usual"]).astype(bool)
+    masks = dict(standard_subsets(arrays, none_act))
+    for name, entry in subset_metrics.items():
+        if isinstance(entry, dict) and (name == "all" or name.startswith("p=")):
+            m = masks.get(name)
+            m = np.ones(len(score), dtype=bool) if m is None else np.asarray(m).astype(bool)
+            v = auc(score[m], away[m])
+            entry["auc_away"] = None if v is None else {"mean": v}
+    return score
+
+
 def paired_difference(a, b, n_boot=2000, seed=0):
     """Mean of a - b over queries with a paired percentile-bootstrap 95% interval."""
     d = np.asarray(a, dtype=np.float64) - np.asarray(b, dtype=np.float64)

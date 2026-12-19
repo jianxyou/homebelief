@@ -10,6 +10,10 @@
   not a candidate (it is in the fresh glimpse) the ranking falls back to ``ObjFreq``.  For NLL the
   sighting gets weight lambda and ``ObjFreq`` the rest.
 
+* ``TimeFreq-other`` (not with --train-days): ``TimeFreq`` with tables built from the OTHER homes of
+  the data directory, objects and locations matched by class name.  Its kappa is fitted on this
+  home's validation queries: one number tuned on the tested home, which favours the baseline.
+
 ``kappa`` and ``lambda`` are the only free numbers; they are fitted on validation queries with
 count tables that leave the validation days out, then the tables are rebuilt from all the training
 days in use.  Every candidate gets one pseudo-minute so that no probability is zero.
@@ -50,6 +54,32 @@ class Tables(object):
     def __init__(self, days, n_obj, n_loc):
         self.binned = Q.binned_minutes(days, n_obj, n_loc)      # [O, bins, L]
         self.minutes = self.binned.sum(axis=1)                  # [O, L]
+
+
+OTHER = "TimeFreq-other"
+
+
+class OtherHomeTables(object):
+    """Count tables for a home built ONLY from other homes (the ``TimeFreq-other`` baseline): an
+    object's table is the sum of the tables of the objects of the same class in the other homes,
+    with the locations matched by class name."""
+
+    def __init__(self, hh, others):
+        self.binned = np.zeros((hh.n_obj, Q.N_BINS, hh.n_loc), dtype=np.float64)
+        obj_cls, loc_cls = np.asarray(hh.meta["object_classes"]), np.asarray(hh.meta["location_classes"])
+        for o in others:
+            same_obj = (obj_cls[:, None] == np.asarray(o.meta["object_classes"])[None, :]).astype(np.float64)
+            same_loc = (loc_cls[:, None] == np.asarray(o.meta["location_classes"])[None, :]).astype(np.float64)
+            self.binned += np.einsum("ho,obl,kl->hbk", same_obj,
+                                     Q.binned_minutes(o.days["train"], o.n_obj, o.n_loc), same_loc)
+        self.minutes = self.binned.sum(axis=1)
+
+
+def _other_homes(data, household):
+    """The other processed homes next to ``household`` (none if the directory holds many homes)."""
+    names = [h for h in sorted(os.listdir(data))
+             if h != household and os.path.isfile(os.path.join(data, h, "meta.json"))]
+    return names if len(names) <= 8 else []
 
 
 def _at_candidates(rows, cand):
@@ -134,7 +164,7 @@ def default_preds_dir(out_dir):
 
 def _test_ids(hh):
     return dict((q, (T.read_config(os.path.join(hh.dir, "tensors_test_%s.npz" % q)) or {}).get("jsonl_sha1"))
-                for q in ("any", "missing"))
+                for q in Q.TEST_SETS)
 
 
 def run_baselines(data, household, out_dir, n_boot=1000, smoke=False, max_test=None, train_days=None,
@@ -157,6 +187,17 @@ def run_baselines(data, household, out_dir, n_boot=1000, smoke=False, max_test=N
     tables_fit = Tables([hh.days["train"][d] for d in fit_idx], hh.n_obj, hh.n_loc)
     tables_all = Tables([hh.days["train"][d] for d in use_idx], hh.n_obj, hh.n_loc)
     kappa, lam = fit_parameters(tables_fit, val)
+    other, kappa_other, other_names = None, None, []
+    if not train_days:
+        try:    # TimeFreq-other: what the clock is worth in a home that was never observed
+            other_names = _other_homes(data, household)
+            if other_names:
+                other = OtherHomeTables(hh, [Q.get_household(data, h) for h in other_names])
+                kappa_other = fit_parameters(other, val)[0]
+        except Exception as e:
+            log("[baselines] TimeFreq-other skipped: %r" % (e,))
+            other = None
+    methods = list(NAMES) + ([OTHER] if other is not None else [])
     result = {
         "kind": "baselines", "name": tag(household, train_days), "household": household,
         "train_days": int(train_days) if train_days else None, "n_table_days": len(use_idx),
@@ -164,10 +205,11 @@ def run_baselines(data, household, out_dir, n_boot=1000, smoke=False, max_test=N
         "params": {"kappa_minutes": kappa, "lambda_last_seen": lam, "delta_minutes": DELTA,
                    "fitted_on": "%s (%d queries), tables from days %d..%d" % (
                        val_note, len(val["target"]), fit_idx[0] if fit_idx else 0, fit_idx[-1] if fit_idx else 0)},
-        "metrics": dict((name, {}) for name in NAMES), "n": {}, "test_config": {},
+        "metrics": dict((name, {}) for name in methods), "n": {}, "test_config": {},
+        "other_homes": other_names if other is not None else [], "kappa_other_minutes": kappa_other,
     }
     preds = {}
-    for qtype in ("any", "missing"):
+    for qtype in Q.TEST_SETS:
         arrays, cfg = T.load_tensors(os.path.join(hh.dir, "tensors_test_%s.npz" % qtype))
         if max_test and len(arrays["target"]) > max_test:
             arrays = T.take(arrays, np.arange(max_test))
@@ -175,11 +217,16 @@ def run_baselines(data, household, out_dir, n_boot=1000, smoke=False, max_test=N
         result["n"][qtype] = int(len(arrays["target"]))
         result["test_config"][qtype] = dict((k, cfg.get(k)) for k in ("n", "jsonl_sha1", "coverage", "mean_candidates",
                                                                     "frac_single_candidate", "data_smoke"))
-        for name in NAMES:
-            probs, scores = predict(name, tables_all, arrays, kappa, lam)
+        for name in methods:
+            if name == OTHER:
+                probs = scores = time_freq(other, arrays, kappa_other)
+            else:
+                probs, scores = predict(name, tables_all, arrays, kappa, lam)
             rank = M.rank_of_truth(scores, mask, arrays["label"])
             nll = M.nll_of_truth(probs, arrays["label"])
             result["metrics"][name][qtype] = M.all_subsets(rank, nll, arrays, hh.none_act, n_boot, seed=0)
+            away = M.add_auc_away(result["metrics"][name][qtype], probs, arrays, hh.none_act)
+            preds["%s_%s_p_usual" % (name, qtype)] = (1.0 - away).astype(np.float16)
             preds["%s_%s_probs" % (name, qtype)] = probs.astype(np.float16)
             preds["%s_%s_rank" % (name, qtype)] = rank.astype(np.int8)
         preds["%s_label" % qtype] = arrays["label"].astype(np.int8)
@@ -230,7 +277,7 @@ def main(argv=None):
     res = fn(args.data, args.household, args.out, 100 if args.smoke else args.n_boot, args.smoke,
              300 if args.smoke else None, args.train_days or None, args.preds)
     for name in NAMES:
-        for qtype in ("any", "missing"):
+        for qtype in Q.TEST_SETS:
             m = res["metrics"][name][qtype]["all"]
             print("  %-9s %-8s n=%d coverage %.4f" % (name, qtype, m["n"], m["coverage"] if m["coverage"] is not None else float("nan")))
     try:

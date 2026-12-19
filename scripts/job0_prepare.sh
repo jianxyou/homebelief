@@ -4,9 +4,10 @@
 #
 # For every household (A B C) it writes into $HB_DATA/processed/homer_plus/<H>/ :
 #   meta.json train.npz test.npz stats.json      preprocessed days            (hb.data.homer_plus)
-#   queries_test_any.jsonl  queries_test_missing.jsonl   the fixed test sets, 10,000 queries each
+#   queries_test_{balanced,any,missing}.jsonl    the fixed test sets, 10,000 queries each
+#                                                (balanced = the main one: half away, half at the usual place)
 #   queries_train.jsonl                          60,000 training queries for the language models
-#   tensors_{train,val,test_any,test_missing}.npz        the same queries as arrays for job 1
+#   tensors_{train,val,test_balanced,test_any,test_missing}.npz       the same queries as arrays for job 1
 #
 # The raw data is read from $HB_RAW (default $HB_DATA/raw/HOMER_PLUS, see scripts/get_data.sh).
 # --smoke: 3 train days and 2 test days per household and a few hundred queries. It never
@@ -94,6 +95,9 @@ for H in $HOUSEHOLDS; do
     FAIL=1
     continue
   fi
+  step "$H: test set 'balanced' ($N_TEST queries)" \
+    "$PYTHON" -m hb.data.queries --data "$PROC" --household "$H" --split test --qtype balanced --n "$N_TEST" --seed 0 \
+      --out "$PROC/$H/queries_test_balanced.jsonl" --workers "$WORKERS" $SMOKE
   step "$H: test set 'any' ($N_TEST queries)" \
     "$PYTHON" -m hb.data.queries --data "$PROC" --household "$H" --split test --qtype any --n "$N_TEST" --seed 0 \
       --out "$PROC/$H/queries_test_any.jsonl" --workers "$WORKERS" $SMOKE
@@ -112,8 +116,8 @@ READY=""
 NOT_READY=""
 for H in $HOUSEHOLDS; do
   ok=1
-  for f in meta.json train.npz test.npz stats.json queries_test_any.jsonl queries_test_missing.jsonl queries_train.jsonl \
-           tensors_train.npz tensors_val.npz tensors_test_any.npz tensors_test_missing.npz; do
+  for f in meta.json train.npz test.npz stats.json queries_test_balanced.jsonl queries_test_any.jsonl queries_test_missing.jsonl queries_train.jsonl \
+           tensors_train.npz tensors_val.npz tensors_test_balanced.npz tensors_test_any.npz tensors_test_missing.npz; do
     [ -s "$PROC/$H/$f" ] || { ok=0; echo "[job0] missing: $PROC/$H/$f"; }
   done
   if [ "$ok" = "1" ]; then READY="$READY $H"; else NOT_READY="$NOT_READY $H"; fi

@@ -22,11 +22,17 @@ Conventions that the spec leaves open (all documented here, none changes a field
   cut at ``t_q``; idle time (``None``) is not listed.  ``act_now`` is ``"None"`` when idle.
 * ``last_seen`` is the latest earlier visit that saw the target (the fresh glimpse never does).
   ``moved_since_last_seen`` is true only when there is such a sighting and the truth differs.
-* ``qtype="mixed"`` alternates ``any`` (even i) and ``missing`` (odd i): exactly 50/50.
+* ``qtype="balanced"``: queries come in pairs (2k, 2k+1) on the SAME object, which is uniform among
+  the dynamic objects that are away from their usual place at some moment of the days in use and
+  at it at some other moment.  Query 2k: (day, time) uniform over the moments when the object is
+  AWAY; query 2k+1: uniform over the moments when it is AT its usual place.  The fresh glimpse
+  holds neither the true nor the usual location, so the usual location is always a candidate.
+* ``qtype="mixed"`` (training): i % 4 = 0, 1 is a ``balanced`` pair, 2 is ``any``, 3 is ``missing``,
+  that is 50% balanced, 25% any, 25% missing.
 * ``missing``: day and time are redrawn until some dynamic object is away from its usual place;
   the target is uniform among those objects.
-* The number in ``qid`` is the query index; ``missing`` sets add 500000 so that a qid is unique
-  across the two test sets of a household.
+* The number in ``qid`` is the query index; ``missing`` sets add 500000 and ``balanced`` sets
+  1000000, so that a qid is unique across the test sets of a household.
 * ``split="train"`` with ``part="fit"`` leaves out the validation days (the last 5 train days),
   ``part="val"`` uses only those.  ``queries_train.jsonl`` uses ``fit``, like the small models.
 """
@@ -42,7 +48,7 @@ import numpy as np
 
 from hb.data import homer_plus as hp
 
-QUERY_VERSION = 1
+QUERY_VERSION = 2
 VISIT_P = 0.3
 P_GLIMPSE = (0.1, 0.25, 0.5)
 MAX_VISITS = 3
@@ -51,8 +57,11 @@ N_BINS = 36
 BIN_MINUTES = 30.0
 VAL_DAYS = 5
 SPLIT_CODE = {"train": 0, "test": 1}
-QTYPE_CODE = {"any": 0, "missing": 1, "mixed": 2}
+QTYPE_CODE = {"any": 0, "missing": 1, "mixed": 2, "balanced": 3}
+TEST_SETS = ("balanced", "any", "missing")          # the fixed test sets, the main one first
 MISSING_QID_OFFSET = 500000
+BALANCED_QID_OFFSET = 1000000
+QID_OFFSET = {"missing": MISSING_QID_OFFSET, "balanced": BALANCED_QID_OFFSET}
 REJECTION_TRIES = 200
 CACHE_SIZE = 64
 
@@ -138,6 +147,7 @@ class Household(object):
         # training frequency (all training days), the basis of `usual` and of the candidate order
         self.minutes, self.count = hp.occupancy(self.days["train"], self.n_obj, self.n_loc)
         self.cand_order = [hp.location_order(self.minutes[o], self.count[o]).tolist() for o in range(self.n_obj)]
+        self._state_cache = {}
 
     def day_list(self, split, part="all"):
         n = len(self.days[split])
@@ -155,6 +165,25 @@ class Household(object):
                 away = np.zeros(len(day["times"]), dtype=bool)
             w = day["away_w"] = hp.interval_weights(day["times"]) * away
         return w
+
+    def state_minutes(self, split, days):
+        """(away, home), both [len(days), O]: minutes inside the query window that each object
+        spends away from / at its usual location on each of ``days`` (cached)."""
+        key = (split, tuple(int(d) for d in days))
+        got = self._state_cache.get(key)
+        if got is None:
+            away = np.zeros((len(key[1]), self.n_obj), dtype=np.float64)
+            home = np.zeros_like(away)
+            for j, d in enumerate(key[1]):
+                day = self.days[split][d]
+                w = hp.interval_weights(day["times"])
+                is_away = (day["loc"] != self.usual[None, :]).astype(np.float64)        # [T, O]
+                away[j] = w @ is_away
+                home[j] = w @ (1.0 - is_away)
+            if len(self._state_cache) >= 8:
+                self._state_cache.clear()
+            got = self._state_cache[key] = (away, home)
+        return got
 
 
 _CACHE = {}
@@ -211,6 +240,37 @@ def _draw_away_time(hh, split, days, rng):
     raise QueryError("home %s: could not place a 'missing' query (objects are away only for instants)" % hh.name)
 
 
+def _draw_balanced(hh, split, days, pair_rng, rng, want_away):
+    """(day, t_q, target) of a ``balanced`` query: the object of the pair, at a moment when it is
+    away from its usual location (``want_away``) or at it.  QueryError if no object is ever both."""
+    away, home = hh.state_minutes(split, days)
+    dyn = hh.dynamic
+    ok = dyn[(away[:, dyn].sum(axis=0) > 0) & (home[:, dyn].sum(axis=0) > 0)]
+    if ok.size == 0:
+        raise QueryError("home %s: no dynamic object is both away from and at its usual location on the %s days %s, "
+                         "so there is no 'balanced' query" % (hh.name, split, list(days)[:10]))
+    target = int(ok[int(pair_rng.integers(ok.size))])
+    usual = int(hh.usual[target])
+    totals = (away if want_away else home)[:, target]
+    for _ in range(50):
+        j = int(rng.choice(len(days), p=totals / totals.sum()))
+        d = int(days[j])
+        day = hh.days[split][d]
+        times = day["times"]
+        w = hp.interval_weights(times) * ((day["loc"][:, target] != usual) == want_away)
+        if w.sum() <= 0:
+            continue
+        i = int(rng.choice(len(w), p=w / w.sum()))
+        lo = max(float(times[i]) if i > 0 else hp.T_START, hp.T_START)
+        hi = min(float(times[i + 1]) if i + 1 < len(times) else hp.T_END, hp.T_END)
+        t_q = round(float(rng.uniform(lo, hi)), 2)
+        if t_q >= hp.T_END:
+            t_q = hp.T_END - 0.01
+        if (int(day["loc"][hp.state_index(times, t_q), target]) != usual) == want_away:   # rounding may leave the interval
+            return d, t_q, target
+    raise QueryError("home %s: could not place a 'balanced' query for %s" % (hh.name, hh.objects[target]))
+
+
 def make_query(hh, split, qtype, i, seed, days=None):
     """Query number ``i`` of the set (seed, household, split, qtype); see the module docstring.
 
@@ -218,7 +278,7 @@ def make_query(hh, split, qtype, i, seed, days=None):
     """
     if days is None:
         days = hh.day_list(split)
-    q_type = qtype if qtype != "mixed" else ("any" if i % 2 == 0 else "missing")
+    q_type = qtype if qtype != "mixed" else ("balanced", "balanced", "any", "missing")[i % 4]
     rng = np.random.default_rng([int(seed), hh.code, SPLIT_CODE[split], QTYPE_CODE[qtype], int(i)])
     dyn = hh.dynamic
     if dyn.size == 0:
@@ -227,7 +287,14 @@ def make_query(hh, split, qtype, i, seed, days=None):
         raise QueryError("home %s: no %s day to draw a query from" % (hh.name, split))
     usual_dyn = hh.usual[dyn]
     target = -1
-    for _ in range(REJECTION_TRIES):
+    if q_type == "balanced":
+        # the two queries of a pair share their object: it comes from a generator that depends on i // 2 only
+        pair_rng = np.random.default_rng([int(seed), hh.code, SPLIT_CODE[split], QTYPE_CODE[qtype], int(i) // 2, 7919])
+        d, t_q, target = _draw_balanced(hh, split, days, pair_rng, rng, i % 2 == 0)
+        day = hh.days[split][d]
+        k = hp.state_index(day["times"], t_q)
+        row = day["loc"][k]
+    for _ in range(0 if q_type == "balanced" else REJECTION_TRIES):
         d = int(days[int(rng.integers(len(days)))])
         day = hh.days[split][d]
         t_q = round(float(rng.uniform(hp.T_START, hp.T_END)), 2)
@@ -280,6 +347,8 @@ def make_query(hh, split, qtype, i, seed, days=None):
     mask[truth] = False
     if q_type == "missing":
         mask[usual] = True
+    elif q_type == "balanced":
+        mask[usual] = False     # the robot has not looked at the usual place: it cannot know whether it is empty
     visits.append(_visit(t_q, True, mask, row))
 
     cands = [l for l in hh.cand_order[target] if not mask[l]][:MAX_CAND]
@@ -291,7 +360,7 @@ def make_query(hh, split, qtype, i, seed, days=None):
         end = t1 if t1 < day["last_time"] else float("inf")   # the last label holds after the last snapshot
         acts.append({"t0": round(t0, 2), "t1": round(min(end, t_q), 2), "name": hh.acts[a]})
 
-    number = i + (MISSING_QID_OFFSET if qtype == "missing" else 0)
+    number = i + QID_OFFSET.get(qtype, 0)
     return {
         "qid": "%s-%s-%03d-%06d" % (hh.name, split, d, number),
         "household": hh.name, "split": split, "day": d, "t_q": t_q,
@@ -314,7 +383,7 @@ def iter_queries(household, split, qtype, n, seed, data=None, days=None, part="a
     """Yield queries ``start .. start+n-1`` of a set, deterministically.
 
     household: "A" (then ``data`` is the processed directory, default $HB_DATA/processed/homer_plus)
-    or a ``Household``.  qtype: "any", "missing" or "mixed".  days: explicit day indices; otherwise
+    or a ``Household``.  qtype: "balanced", "any", "missing" or "mixed".  days: explicit day indices; otherwise
     ``part`` ("all", "fit", "val") selects them for the training split.
     """
     if split not in SPLIT_CODE or qtype not in QTYPE_CODE:
@@ -340,7 +409,7 @@ def _dump_chunk(task):
     data, name, split, qtype, seed, days, start, n = task
     hh = get_household(data, name)
     lines = []
-    tally = {"any": [0, 0], "missing": [0, 0]}
+    tally = {"balanced": [0, 0], "any": [0, 0], "missing": [0, 0]}
     for q in iter_queries(hh, split, qtype, n, seed, days=days, start=start):
         lines.append(json.dumps(q, separators=(",", ":")))
         t = tally[q["qtype"]]
@@ -372,7 +441,7 @@ def dump_queries(out, household, split, qtype, n, seed, data=None, days=None, pa
     t0 = time.time()
     tasks = [(hh.data_dir, hh.name, split, qtype, int(seed), days, s, min(chunk, n - s)) for s in range(0, n, chunk)]
     workers = max(1, min(int(workers) if workers and workers > 0 else hp.default_workers(), len(tasks)))
-    tally = {"any": [0, 0], "missing": [0, 0]}
+    tally = {"balanced": [0, 0], "any": [0, 0], "missing": [0, 0]}
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     tmp = "%s.tmp.%d" % (out, os.getpid())
     try:
@@ -433,7 +502,8 @@ def main(argv=None):
     have = read_sidecar(args.out)
     if not args.force and have is not None and os.path.isfile(args.out):
         same = all(have.get(k) == v for k, v in want.items())
-        if same or (args.smoke and have.get("fingerprint") == hh.fingerprint):
+        if same or (args.smoke and have.get("fingerprint") == hh.fingerprint
+                    and have.get("query_version") == QUERY_VERSION):
             print("[queries] %s exists (%d queries), skipping" % (args.out, have.get("n", -1)))
             return 0
         print("[queries] %s exists but was built differently, rebuilding" % args.out)

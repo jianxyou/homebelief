@@ -140,6 +140,57 @@ def _habit_line(tname, habits):
     return "Usual places of the %s around this time: %s." % (tname, ", ".join(parts))
 
 
+class Habits:
+    """Where each object usually is at each time of day, from a household's training days
+    (train.npz and meta.json, SPEC 6b). habits(query) -> [(place name, fraction), ...]: the 5 most
+    frequent places of the query's target within one hour of the query time, most frequent first.
+    For a training query its own day is left out."""
+
+    def __init__(self, household_dir, top=5, window=120.0):
+        import json
+        import os
+
+        import numpy as np
+
+        self.np, self.top, self.window = np, int(top), float(window)
+        with open(os.path.join(str(household_dir), "meta.json"), encoding="utf-8") as f:
+            self.locations = json.load(f)["locations"]
+        data = np.load(os.path.join(str(household_dir), "train.npz"))
+        days = sorted(k[: -len("_times")] for k in data.files if k.endswith("_times"))
+        if not days:
+            raise RuntimeError("no training days in %s/train.npz" % household_dir)
+        grid = np.arange(360, 1440)  # one sample per minute, 06:00 to 24:00
+        per_day = []
+        for day in days:
+            times, loc = np.asarray(data[day + "_times"], dtype=np.float64), np.asarray(data[day + "_loc"])
+            per_day.append(loc[np.clip(np.searchsorted(times, grid, side="right") - 1, 0, len(times) - 1)])
+        self.loc = np.stack(per_day)  # [days, 1080, objects]: where each object is at each minute
+        self.day_row = {int(day[3:]): k for k, day in enumerate(days) if day[3:].isdigit()}
+
+    def __call__(self, query):
+        np = self.np
+        t_q, obj = float(query.get("t_q", 0.0)), int(query["target"])
+        a = int(min(1079, max(0, round(t_q - self.window / 2.0) - 360)))
+        b = int(min(1080, max(a + 1, round(t_q + self.window / 2.0) - 360)))
+        block = self.loc[:, a:b, obj]
+        row = self.day_row.get(query.get("day")) if query.get("split") == "train" else None
+        if row is not None and len(block) > 1:
+            block = np.delete(block, row, axis=0)
+        vals = block.reshape(-1).astype(np.int64)
+        vals = vals[vals >= 0]
+        if vals.size == 0:
+            return []
+        counts = np.bincount(vals, minlength=len(self.locations))
+        best = np.argsort(-counts, kind="stable")[: self.top]
+        return [(str(self.locations[i]) if i < len(self.locations) else "place_%d" % i, float(counts[i]) / vals.size)
+                for i in best if counts[i] > 0]
+
+
+def with_habits(meta, household_dir):
+    """A copy of `meta` with which render() adds the habit line (prompt mode `habits`)."""
+    return dict(meta, _habits=Habits(household_dir))
+
+
 def render_text(query, cond, meta, habits=None):
     """The prompt as one string. `habits` (zero-shot only) is a list of (place name, fraction),
     most frequent first: where the target usually is around this time of day."""
@@ -154,9 +205,12 @@ def render_text(query, cond, meta, habits=None):
     lines += _visit_lines(query, meta, home=(base == "HOME"))
     if act:
         lines.append(_activity_line(query))
+    if habits is None and callable(meta.get("_habits")):
+        habits = meta["_habits"](query)  # prompt mode `habits`, see with_habits()
     if habits:
         lines.append(_habit_line(tname, habits))
     lines.append("Where is the %s now?" % tname)
+    lines.append("The options are ordered from the most usual place for this object to the least usual.")
     options = ["%s. %s" % (LETTERS[k], _name(locs, c, "place")) for k, c in enumerate(candidates(query))]
     if options:
         lines.append("  ".join(options))

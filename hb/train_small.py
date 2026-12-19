@@ -256,7 +256,7 @@ def main(argv=None):
     fit_np = T.concat(fits) if len(fits) > 1 else fits[0]
     val_np = T.concat(vals) if len(vals) > 1 else vals[0]
     tests_np, test_cfgs = {}, {}
-    for qtype in ("any", "missing"):
+    for qtype in Q.TEST_SETS:
         tests_np[qtype], test_cfgs[qtype] = load_test(args.data, test_h, qtype, args.smoke, vocab.row[test_h])
     n_fit = int(len(fit_np["target"]))
     if n_fit == 0 or len(val_np["target"]) == 0:
@@ -264,9 +264,9 @@ def main(argv=None):
     train = TF.to_device(fit_np, device)
     val = TF.to_device(val_np, device)
     tests = dict((q, TF.to_device(a, device)) for q, a in tests_np.items())
-    log("data: %d train / %d val queries from %s | test %s: %d any, %d missing | vocab %s" % (
-        n_fit, len(val_np["target"]), train_hs, test_h, len(tests_np["any"]["target"]),
-        len(tests_np["missing"]["target"]), vocab.sizes()))
+    log("data: %d train / %d val queries from %s | test %s: %s | vocab %s" % (
+        n_fit, len(val_np["target"]), train_hs, test_h,
+        ", ".join("%d %s" % (len(a["target"]), q) for q, a in tests_np.items()), vocab.sizes()))
 
     # ---- baselines of the test household (once) -------------------------------------------------
     try:
@@ -367,13 +367,15 @@ def main(argv=None):
     # ---- test -----------------------------------------------------------------------------------
     hh_none = Q.get_household(args.data, test_h).none_act
     metrics, aux_metrics, preds = {}, {}, {}
-    for qtype in ("any", "missing"):
+    for qtype in Q.TEST_SETS:
         arrays = tests_np[qtype]
         probs, aux_out = predict(model, tests[qtype], args.cond, device, amp, eval_bs, aux=flags["aux"])
         label = arrays["label"]
         rank = M.rank_of_truth(probs, arrays["cand"] >= 0, label)
         nll = M.nll_of_truth(probs, label)
         metrics[qtype] = M.all_subsets(rank, nll, arrays, hh_none, args.n_boot, seed=0)
+        away = M.add_auc_away(metrics[qtype], probs, arrays, hh_none)
+        preds["%s_p_usual" % qtype] = (1.0 - away).astype(np.float16)
         if aux_out is not None:
             aux_metrics[qtype] = aux_out
         preds["%s_probs" % qtype] = probs.astype(np.float16)

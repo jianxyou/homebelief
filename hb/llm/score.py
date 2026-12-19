@@ -182,6 +182,17 @@ def query_file(data, household, name):
     return Path(data) / household / ("queries_%s.jsonl" % name)
 
 
+QTYPE_ORDER = ("balanced", "any", "missing")
+
+
+def test_qtypes(data, household):
+    """Query types that have a test file for this household (queries_test_<qtype>.jsonl), in the
+    order they are evaluated: balanced first if present, then any, then missing, then the rest."""
+    found = [p.name[len("queries_test_") : -len(".jsonl")] for p in (Path(data) / household).glob("queries_test_*.jsonl")]
+    rank = {q: k for k, q in enumerate(QTYPE_ORDER)}
+    return sorted(found, key=lambda q: (rank.get(q, len(rank)), q))
+
+
 def default_data_dir():
     return str(Path(os.environ.get("HB_DATA", "data")) / "processed" / "homer_plus")
 
@@ -278,7 +289,23 @@ def metrics(recs, boot=2000):
         "nll": float(np.mean(nll)) if covered else None,
         "top1_covered": float(hit.sum() / covered) if covered else None,
         "top1_ci95": [float(np.percentile(draws, 2.5)), float(np.percentile(draws, 97.5))],
+        "auc_away": auc_away(recs),
     }
+
+
+def auc_away(recs):
+    """AUC of the score 1 - P(usual place) for the label 'the object is not at its usual place'
+    (None when one of the two classes is empty). Over the queries whose truth and usual place are candidates."""
+    rows = [r for r in recs if (r.get("usual_idx", -1) or 0) >= 0 and r.get("usual_idx") is not None
+            and r.get("truth_idx", -1) >= 0 and len(r.get("probs") or []) > r["usual_idx"]]
+    score = np.array([1.0 - float(r["probs"][r["usual_idx"]]) for r in rows])
+    away = np.array([r["truth_idx"] != r["usual_idx"] for r in rows], dtype=bool)
+    n1, n0 = int(away.sum()), int((~away).sum())
+    if n1 == 0 or n0 == 0:
+        return None
+    _, inv, counts = np.unique(score, return_inverse=True, return_counts=True)
+    ranks = (np.cumsum(counts) - (counts - 1) / 2.0)[inv]  # average rank among ties
+    return float((ranks[away].sum() - n1 * (n1 + 1) / 2.0) / (n1 * n0))
 
 
 def subset_metrics(recs):
@@ -295,6 +322,7 @@ def make_record(query, probs, n_tok=0):
     return {
         "qid": query["qid"],
         "truth_idx": T.truth_index(query),
+        "usual_idx": T.candidates(query).index(query["usual"]) if query.get("usual") in T.candidates(query) else -1,
         "probs": [float("%.5g" % float(x)) for x in probs],
         "p_glimpse": query.get("p_glimpse"),
         "moved_since_last_seen": bool(flags.get("moved_since_last_seen", False)),
@@ -832,6 +860,7 @@ def _pool(ms):
         "coverage": cov / n,
         "top1": sum(m["top1"] * m["n"] for m in ms) / n,
         "mrr": sum(m["mrr"] * m["n"] for m in ms) / n,
+        "auc_away": (lambda a: sum(a) / len(a) if a else None)([m["auc_away"] for m in ms if m.get("auc_away") is not None]),
         "nll": (sum(m["nll"] * m["n_covered"] for m in ms if m.get("nll") is not None) / cov) if cov else None,
     }
 
@@ -861,7 +890,7 @@ def rebuild_table(root):
         key = (d.get("kind", ""), d.get("model", ""), d.get("setting", ""), d.get("cond", ""), d.get("qtype", ""))
         groups.setdefault(key, []).append(d)
     ps = sorted({name for d in units for name in d["subsets"] if name.startswith("p_glimpse=")}, key=lambda s: float(s.split("=")[1]))
-    head = ["model", "setting", "cond", "qtype", "home", "n", "Top-1", "MRR", "NLL", "cover", "Top-1 moved"]
+    head = ["model", "setting", "cond", "qtype", "home", "n", "Top-1", "AUC away", "MRR", "NLL", "cover", "Top-1 moved"]
     head += ["Top-1 " + p.replace("p_glimpse", "p") for p in ps] + ["status"]
     lines = [
         "# Job 2: LLM results",
@@ -876,12 +905,12 @@ def rebuild_table(root):
     def row(key, home, subsets, status):
         kind, model, setting, cond, qtype = key
         m = subsets.get("all") or {}
-        cells = [slug(model), setting, cond, qtype, home, str(m.get("n", 0)), _fmt(m, "top1", 100, 1), _fmt(m, "mrr"),
+        cells = [slug(model), setting, cond, qtype, home, str(m.get("n", 0)), _fmt(m, "top1", 100, 1), _fmt(m, "auc_away"), _fmt(m, "mrr"),
                  _fmt(m, "nll"), _fmt(m, "coverage", 100, 1), _fmt(subsets.get("moved_since_last_seen"), "top1", 100, 1)]
         cells += [_fmt(subsets.get(p), "top1", 100, 1) for p in ps] + [status]
         return "| " + " | ".join(cells) + " |"
 
-    order = lambda k: (k[0], k[1], k[2], k[4] != "missing", _COND_ORDER.get(k[3], 9))  # noqa: E731
+    order = lambda k: (QTYPE_ORDER.index(k[4]) if k[4] in QTYPE_ORDER else len(QTYPE_ORDER), k[0], k[1], k[2], _COND_ORDER.get(k[3], 9))  # noqa: E731
     for key in sorted(groups, key=order):
         members = sorted(groups[key], key=lambda d: str(d.get("household", "")))
         for d in members:

@@ -200,6 +200,23 @@ appended as generated, with a running count of valid and invalid homes in the lo
   per household and shared by all conditions. Conditions are masks applied at batch time.
 - **Imagined homes** use the same processed format, one directory per home.
 
+## 6d. Status at 18:25 (what tonight's code actually does)
+
+- **Jobs 3 and 4 (imagined homes) are NOT in tonight's run.** They were dropped for lack of time
+  before the code existed. GPUs 6 and 7 go to the job 2 queue instead. Sections 5 and the job 3/4
+  parts of 6c describe a plan, not code.
+- **A data check changed the evaluation.** On HOMER+ an object has 2.6 training locations on
+  average and is at its usual place 92% of the time, so the most frequent candidate is right on 94%
+  of `any` and 96% of `missing` queries. The informative question is whether an object has LEFT its
+  usual place. A linear check (minutes of CPU, per-object logistic regression, AUC of "away from
+  usual" on test days): clock only 0.89 to 0.93 in a known home and 0.60 to 0.76 in a home never
+  seen; with other objects seen at p = 0.25 it is 0.95 to 0.96 (known home) and 0.81 to 0.86 (new
+  home). Other objects also beat the oracle current activity (0.94 to 0.96 with the clock).
+  Hence: a third query type `balanced` (pairs on the same object, half away and half at the usual
+  place, the glimpse shows neither the truth nor the usual place), the metric `auc_away`, prompt
+  modes `cold` (no habit line: a home whose schedule is unknown) and `habits`, and
+  leave-one-household-out as a headline setting.
+
 ## 6c. A full night: queue order and extra runs (added 12/19, 18:10)
 
 The node is ours for one night only, so the GPUs must never sit idle.

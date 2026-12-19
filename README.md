@@ -8,13 +8,11 @@ Thank you for running this. Everything is scripted: you set up once, run a short
 |---|---|---|
 | 0 | Prepare the data (CPU, about 10 minutes) | none |
 | 1 | Small Transformers on the HOMER+ household dataset | 0 |
-| 2 | Open language models (Qwen3, 0.6B to 32B) on the same task: zero-shot and LoRA fine-tuning. One queue, most important runs first | 1 2 3 4 5 |
-| 3 | A language model writes thousands of imagined homes | 6 all night, 7 for the first 40% |
-| 4 | Fine-tune on the imagined homes, test on HOMER+ | 7 |
+| 2 | Open language models (Qwen3 from 0.6B to 32B, and phi-4) on the same task: zero-shot and LoRA fine-tuning. One queue, most important runs first | 1 to 7 |
 
-A GPU whose own job ends early takes the next run from the job 2 queue, so none sits idle.
+When job 1 ends, its GPU takes the next run from the job 2 queue, so none sits idle.
 
-**What it needs.** One node with 8 GPUs, as many CPU cores as the node gives, about 220 GB of disk (170 GB of it for models), and internet on the machine where you do steps 1 and 2. The job itself never uses the network.
+**What it needs.** One node with 8 GPUs, as many CPU cores as the node gives, about 200 GB of disk (170 GB of it for models), and internet on the machine where you do steps 1 and 2. The job itself never uses the network.
 
 ## Steps
 
@@ -50,7 +48,7 @@ Settings live in `configs/tonight.env`, and every one of them can also be set fr
 |---|---|
 | `HB_NIGHT_HOURS` | Hours the node is available. Keep it about 30 minutes below the job's time limit so everything stops cleanly. Also set in the sbatch file. |
 | `HF_HOME` | Model cache. |
-| `HB_DATA` | Where data goes (about 40 GB). |
+| `HB_DATA` | Where data goes (about 20 GB). |
 | `HB_RAW` | The HOMER_PLUS checkout, if it is not under `HB_DATA`. |
 
 If you exported `HF_HOME`, `HB_DATA` or `HB_RAW` in step 2, export the same values before the smoke test and in the sbatch file.
@@ -75,7 +73,6 @@ Everything to send back is in `outbox/`:
 | `homebelief_results_*.tar.gz` | small | Tables, metrics, logs. **Send this first.** |
 | `homebelief_preds_*.tar.gz` | under 1 GB | Per-query predictions of every run. |
 | `homebelief_adapters_*.tar` | a few GB | The fine-tuned LoRA adapters. |
-| `homebelief_imagined_*.tar.gz` | under 1 GB | The imagined homes. |
 
 If the job was cut off before it finished, nothing is lost. Run `bash scripts/pack_results.sh` to build the archives from what was done.
 
@@ -84,9 +81,9 @@ If the job was cut off before it finished, nothing is lost. Run `bash scripts/pa
 - **The jobs are independent.** If one fails, the others keep running. Each has its own log in `logs/`.
 - **It is safe to run again.** Finished work is skipped, so resubmitting continues where it stopped.
 - **GPU ids.** The jobs assume the eight GPUs are numbered 0 to 7 inside the job. If your cluster numbers them differently, change the `JOB*_GPUS` lines in `configs/tonight.env`.
-- **A model fails to download.** Only the runs that use that model fail. To use other models, change `ZS_MODELS`, `LORA_MODEL`, `LORA_MODEL_BIG` or `IMAGINE_MODEL` in `configs/tonight.env` and run `scripts/prefetch_models.sh` again.
+- **A model fails to download.** Only the runs that use that model fail. To use other models, change `ZS_MODELS`, `ZS_MODELS_EXTRA`, `LORA_MODEL` or `LORA_MODEL_BIG` in `configs/tonight.env` and run `scripts/prefetch_models.sh` again.
 - **Less time than planned.** Lower `HB_NIGHT_HOURS`. The most important runs go first.
-- **Fewer than 8 GPUs.** Give every job the ids you have, for example with 4 GPUs: `JOB1_GPUS=0 JOB2_GPUS="1 2" JOB3_GPUS=3 JOB4_GPUS=3 JOB3_SHARE=0.4`. (Job 4 then starts on GPU 3 while job 3 still uses it: it fits in memory but both get slower.)
+- **Fewer than 8 GPUs.** Give the jobs the ids you have, for example with 4 GPUs: `JOB1_GPUS=0 JOB2_GPUS="1 2 3"`.
 
 ## Layout
 
@@ -94,7 +91,7 @@ If the job was cut off before it finished, nothing is lost. Run `bash scripts/pa
 configs/tonight.env    settings
 scripts/               setup, data and model download, smoke test, the jobs, packing
 slurm/run_all.sbatch   job script template
-hb/                    our code (data, small models, language-model code, imagined homes)
+hb/                    our code (data, small models, language-model code)
 docs/SPEC.md           what exactly is computed
 third_party/           unmodified EvolvingNav code, kept for reference (see its NOTICE.md)
 ```

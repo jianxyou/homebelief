@@ -14,7 +14,7 @@ export TRANSFORMERS_OFFLINE=0
 mkdir -p "$HF_HOME"
 
 # Most important first: if the download is slow, the main runs can start with the first three.
-MODELS="$SMOKE_MODEL $ZS_MODELS $LORA_MODEL $LORA_MODEL_BIG $IMAGINE_MODEL $TRANSFER_MODEL $ZS_MODELS_EXTRA ${EXTRA_MODELS:-}"
+MODELS="$SMOKE_MODEL $ZS_MODELS $LORA_MODEL $LORA_MODEL_BIG $ZS_MODELS_EXTRA ${EXTRA_MODELS:-}"
 
 "$PYTHON" - $MODELS <<'EOF'
 import os

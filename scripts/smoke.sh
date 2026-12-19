@@ -11,8 +11,9 @@ source configs/tonight.env
 export HB_DATA="$HB_ROOT/smoke_out/data"
 export HB_RESULTS="$HB_ROOT/smoke_out/results"
 export HB_LOGS="$HB_ROOT/smoke_out/logs"
+export HB_OUTBOX="$HB_ROOT/smoke_out/outbox"
 export HB_NIGHT_HOURS="0.5"
-export JOB1_GPUS="0" JOB1_PER_GPU="1" JOB2_ZS_GPUS="0" JOB2_LORA_GPUS="0" JOB2_GPUS="0" JOB3_GPUS="0" JOB4_GPUS="0"
+export JOB1_GPUS="0" JOB1_PER_GPU="1" JOB2_ZS_GPUS="0" JOB2_LORA_GPUS="0" JOB2_GPUS="0"
 unset HB_CLAIMS
 mkdir -p "$HB_DATA" "$HB_RESULTS" "$HB_LOGS"
 
@@ -42,10 +43,12 @@ echo "raw data: $HB_RAW"
 echo "model cache: $HF_HOME"
 "$PYTHON" -c "import torch, transformers, peft; print('torch', torch.__version__, '| transformers', transformers.__version__, '| peft', peft.__version__, '| GPUs visible:', torch.cuda.device_count())"
 step job0_prepare   bash scripts/job0_prepare.sh --smoke
-step job1_small     bash scripts/job1_small.sh --smoke
+if [ -f scripts/job1_small.sh ]; then
+  step job1_small     bash scripts/job1_small.sh --smoke
+else
+  echo "SKIP  job1_small  (not in this version of the repo; its GPU goes to job 2)"
+fi
 step job2_llm       bash scripts/job2_llm.sh --smoke
-step job3_imagine   bash scripts/job3_imagine.sh --smoke
-step job4_transfer  bash scripts/job4_transfer.sh --smoke
 step pack_results   bash scripts/pack_results.sh
 
 echo

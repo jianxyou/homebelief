@@ -18,16 +18,28 @@ import numpy as np
 from hb import metrics as M
 from hb.data import homer_plus as hp
 
-BASELINES = ("LastSeen", "ObjFreq", "TimeFreq")
+BASELINES = ("ObjFreq", "TimeFreq", "LastSeen")
+COUNT_METHODS = BASELINES + ("TimeFreq-other",)
+# (column title, test set, subset, metric) of the two headline tables
+MAIN_COLUMNS = (
+    ("balanced: Top-1 (%)", "balanced", "all", "top1"),
+    ("balanced: AUC away", "balanced", "all", "auc_away"),
+    ("balanced, glimpse 0.25: AUC away", "balanced", "p=0.25", "auc_away"),
+    ("any: Top-1 (%)", "any", "all", "top1"),
+    ("missing: Top-1 (%)", "missing", "all", "top1"),
+)
 CONDS = ("SELF", "HOME", "SELF+ACT", "HOME+ACT", "HOME+AUX")
 LOSO_CONDS = ("SELF", "HOME", "HOME+AUX")
 LABELS = {
     "LastSeen": "LastSeen (counts)", "ObjFreq": "ObjFreq (counts)", "TimeFreq": "TimeFreq (counts)",
     "SELF": "SELF", "HOME": "HOME", "SELF+ACT": "SELF+ACT (oracle)", "HOME+ACT": "HOME+ACT (oracle)",
-    "HOME+AUX": "HOME+AUX",
+    "HOME+AUX": "HOME+AUX", "TimeFreq-other": "TimeFreq-other (counts from the other homes)",
 }
 # (column title, test set, subset)
 COLUMNS = (
+    ("balanced", "balanced", "all"),
+    ("balanced, object away", "balanced", "moved_from_usual"),
+    ("balanced, object at usual place", "balanced", "at_usual"),
     ("any", "any", "all"),
     ("missing", "missing", "all"),
     ("any, moved since last seen", "any", "moved_since_last_seen"),
@@ -36,6 +48,7 @@ COLUMNS = (
     ("missing, glimpse 0.5", "missing", "p=0.5"),
 )
 HARD_COLUMNS = (
+    ("balanced", "balanced", "cand>=2"),
     ("any", "any", "cand>=2"),
     ("missing", "missing", "cand>=2"),
     ("any, moved since last seen", "any", "cand>=2&moved_since_last_seen"),
@@ -139,16 +152,19 @@ def method_rows(runs, baselines, households, methods, columns, name, scale, digi
     rows = []
     for m in methods:
         row = [LABELS.get(m, m)]
-        for _, test_set, subset in columns:
-            if m in BASELINES:
-                vals = [metric((baselines.get((h, train_days)) or {}).get("metrics", {}).get(m), test_set, subset, name)
+        for col in columns:
+            test_set, subset = col[1], col[2]
+            nm = col[3] if len(col) > 3 else name                   # a column may name its own metric
+            sc, dg = (1.0, 3) if nm == "auc_away" else (scale, digits)
+            if m in COUNT_METHODS:
+                vals = [metric((baselines.get((h, train_days)) or {}).get("metrics", {}).get(m), test_set, subset, nm)
                         for h in households]
-                row.append(DASH if any(v is None for v in vals) else fmt_one(float(np.mean(vals)), scale, digits))
+                row.append(DASH if any(v is None for v in vals) else fmt_one(float(np.mean(vals)), sc, dg))
             else:
                 cells = [runs.get((prefix + h, m, train_days)) for h in households]
-                per = [seed_values(c, test_set, subset, name) for c in cells]
+                per = [seed_values(c, test_set, subset, nm) for c in cells]
                 star = any(not r.get("complete", True) for c in cells for r in (c or {}).values())
-                row.append(fmt(per[0] if len(per) == 1 else average_seeds(per), scale, digits, star))
+                row.append(fmt(per[0] if len(per) == 1 else average_seeds(per), sc, dg, star))
         rows.append(row)
     return rows
 
@@ -216,8 +232,12 @@ def build(runs_dir, out_path=None, log=None):
              "It must pick the right place from a short candidate list. Top-1 is the percentage of queries answered "
              "correctly.")
     L.append("")
+    L.append("- `balanced` queries (the main test): every object is asked about as often when it is away from its "
+             "usual place as when it is there, and the robot has NOT looked at the usual place.")
     L.append("- `missing` queries: the object is NOT in its usual place and the robot has just seen that. "
              "`any` queries: any movable object, most of them sitting in their usual place.")
+    L.append("- **ObjFreq**: counts only: where this object is most of the time. **LastSeen**: where the robot last "
+             "saw it today, else its usual place.")
     L.append("- **TimeFreq**: counts only: where this object usually is at this time of day. **SELF**: a Transformer "
              "that reads only the target object's own sightings (one belief per object). **HOME**: the same model, "
              "which also reads where the other objects were seen (one belief per home). **+ACT**: also told the "
@@ -226,7 +246,54 @@ def build(runs_dir, out_path=None, log=None):
     L.append("")
 
     # ---- 1. headline ----------------------------------------------------------------------------
-    L.append("## 1. Headline: does looking at the whole home help find a misplaced object?")
+    methods = list(BASELINES) + list(CONDS)
+    main_header = ["Method"] + [c[0] for c in MAIN_COLUMNS]
+
+    def paired_line(household):
+        try:
+            d = paired_home_minus_self(runs, preds_dir, household, "balanced",
+                                       lambda z: np.ones(len(z["balanced_rank"]), dtype=bool))
+        except Exception:
+            d = None
+        if not d or d.get("mean") is None:
+            return []
+        return ["HOME − SELF, Top-1 on `balanced`, same queries (%d seeds averaged): %s points (95%% bootstrap "
+                "interval over queries; an interval that excludes 0 is not noise)." % (d["seeds"], fmt_diff(d)), ""]
+
+    def main_tables(hs_all, method_list, prefix="", what="household"):
+        scopes = ([("Mean over %ss %s" % (what, ", ".join(hs_all)), hs_all)] if len(hs_all) > 1 else []) + \
+                 [("%s %s" % (what.capitalize(), h), [h]) for h in hs_all]
+        out = []
+        for title, hs in scopes:
+            out += ["### %s" % title, ""]
+            out += table(main_header, method_rows(runs, baselines, hs, method_list, MAIN_COLUMNS, "top1", 100.0, 1, prefix=prefix))
+            out.append("")
+            if len(hs) == 1:
+                out += paired_line(prefix + hs[0])
+        return out
+
+    L.append("## Headline A: has the object left its usual place, and where is it? (homes seen in training)")
+    L.append("")
+    L.append("`balanced` is the main test: for every movable object, half of its queries are asked at a moment when it "
+             "is away from its usual place and half when it is there, and the robot has not looked at the usual place. "
+             "Always answering \"the usual place\" scores 50% Top-1. `AUC away` (0.5 = chance, 1 = perfect) says how "
+             "well a method tells the two cases apart: it is the AUC of 1 − P(usual place) for \"the object is away\"; "
+             "ObjFreq is at 0.5 by construction. `any` and `missing` are the two older test sets, where the first "
+             "candidate is right most of the time.")
+    L.append("")
+    L += main_tables(households, methods) if households else ["No finished run yet.", ""]
+
+    L.append("## Headline B: the same in a home the model has never seen (leave one household out)")
+    L.append("")
+    L.append("The models are trained on the other homes and tested on the one named; objects and places are matched "
+             "across homes by class name. `TimeFreq-other`: time-of-day counts from the other homes (its one free "
+             "number was tuned on the tested home, which favours it). `TimeFreq`: counts from the tested home's own "
+             "training days, shown as what knowing the home is worth.")
+    L.append("")
+    L += (main_tables(loso_households, ["TimeFreq-other", "TimeFreq"] + list(LOSO_CONDS), "LOSO-", "held-out household")
+          if loso_households else ["No finished run yet.", ""])
+
+    L.append("## 1. Misplaced objects (`missing` queries): does looking at the whole home help?")
     L.append("")
     L.append("Top-1 (%) on `missing` queries: at glimpse 0.25 (the robot glanced at a quarter of the places) and over "
              "all glimpse sizes.")
@@ -276,7 +343,7 @@ def build(runs_dir, out_path=None, log=None):
             continue
         tc = b.get("test_config", {})
         parts = []
-        for q in ("any", "missing"):
+        for q in ("balanced", "any", "missing"):
             c = tc.get(q) or {}
             if c.get("mean_candidates") is not None:
                 parts.append("`%s`: %d queries, %.2f candidates on average, %.0f%% with a single candidate, coverage %.1f%%" % (
@@ -293,7 +360,7 @@ def build(runs_dir, out_path=None, log=None):
     # ---- 2. full tables -------------------------------------------------------------------------
     L.append("## 2. All methods, Top-1 (%)")
     L.append("")
-    L.append("Columns: `any` and `missing` are the two test sets; `any, moved since last seen` = the robot saw the "
+    L.append("Columns: `balanced`, `any` and `missing` are the three test sets (`balanced, object away / at usual place` are the two halves of the first); `any, moved since last seen` = the robot saw the "
              "object earlier today and it has moved since; `missing, glimpse p` = the robot glanced at a share p of "
              "the places.")
     L.append("")
@@ -428,7 +495,7 @@ def build(runs_dir, out_path=None, log=None):
 
     # long-format table
     try:
-        lines = ["household\ttrain_days\tmethod\tseed\ttest_set\tsubset\tn\tcoverage\ttop1\ttop1_lo\ttop1_hi\tmrr\tnll\tcomplete"]
+        lines = ["household\ttrain_days\tmethod\tseed\ttest_set\tsubset\tn\tcoverage\ttop1\ttop1_lo\ttop1_hi\tmrr\tnll\tauc_away\tcomplete"]
 
         def emit(h, d, m, seed, mt, complete):
             for test_set, subs in sorted((mt or {}).items()):
@@ -439,10 +506,10 @@ def build(runs_dir, out_path=None, log=None):
                     lines.append("\t".join(str(x) for x in (
                         h, "all" if d is None else d, m, seed, test_set, subset, v["n"], v.get("coverage"),
                         t1.get("mean"), t1.get("lo"), t1.get("hi"), (v.get("mrr") or {}).get("mean"),
-                        (v.get("nll") or {}).get("mean"), complete)))
+                        (v.get("nll") or {}).get("mean"), (v.get("auc_away") or {}).get("mean"), complete)))
 
         for (h, d), b in sorted(baselines.items(), key=lambda kv: str(kv[0])):
-            for m in BASELINES:
+            for m in COUNT_METHODS:
                 emit(h, d, m, "", b["metrics"].get(m), True)
         for (h, c, d), cell in sorted(runs.items(), key=lambda kv: str(kv[0])):
             for s, r in sorted(cell.items()):

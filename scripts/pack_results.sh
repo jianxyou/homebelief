@@ -11,13 +11,13 @@ source configs/tonight.env
 QUICK=0
 [ "${1:-}" = "--quick" ] && QUICK=1
 STAMP="$(date +%m%d_%H%M)"
-OUT="$HB_ROOT/outbox"
+OUT="${HB_OUTBOX:-$HB_ROOT/outbox}"
 mkdir -p "$OUT"
 
-# 1. Small: tables, metrics, logs. No model weights, no per-query arrays.
+# 1. Small: tables, metrics, logs. No model weights, no per-query files.
 if [ "$QUICK" = "1" ]; then SMALL="$OUT/homebelief_results_latest.tar.gz"; else SMALL="$OUT/homebelief_results_$STAMP.tar.gz"; fi
 tar -czf "$SMALL.tmp" \
-  --exclude='*.safetensors' --exclude='*.pt' --exclude='*.bin' --exclude='*.npz' --exclude='checkpoint-*' \
+  --exclude='*.safetensors' --exclude='*.pt' --exclude='*.bin' --exclude='*.npz' --exclude='*.jsonl' --exclude='checkpoint-*' \
   -C "$(dirname "$HB_RESULTS")" "$(basename "$HB_RESULTS")" \
   -C "$(dirname "$HB_LOGS")" "$(basename "$HB_LOGS")" 2>/dev/null
 mv -f "$SMALL.tmp" "$SMALL"
@@ -25,9 +25,9 @@ echo "packed (small, send this first): $SMALL  $(du -h "$SMALL" 2>/dev/null | cu
 [ "$QUICK" = "1" ] && exit 0
 
 # 2. Per-query predictions of every run (lets us redo any analysis without a GPU).
-if find "$HB_RESULTS" -name '*.npz' 2>/dev/null | grep -q .; then
+if find "$HB_RESULTS" \( -name '*.npz' -o -name '*.jsonl' \) 2>/dev/null | grep -q .; then
   PREDS="$OUT/homebelief_preds_$STAMP.tar.gz"
-  ( cd "$(dirname "$HB_RESULTS")" && find "$(basename "$HB_RESULTS")" -name '*.npz' -print0 | tar -czf "$PREDS" --null -T - ) 2>/dev/null
+  ( cd "$(dirname "$HB_RESULTS")" && find "$(basename "$HB_RESULTS")" \( -name '*.npz' -o -name '*.jsonl' \) -print0 | tar -czf "$PREDS" --null -T - ) 2>/dev/null
   echo "packed (per-query predictions): $PREDS  $(du -h "$PREDS" 2>/dev/null | cut -f1)"
 fi
 

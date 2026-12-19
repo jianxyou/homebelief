@@ -3,9 +3,9 @@
     python -m hb.data.tensors --data <processed dir> --household A \
         [--n-train 400000] [--n-val 20000] [--seed 0] [--workers N] [--smoke] [--force]
 
-Writes ``tensors_{train,val,test_any,test_missing}.npz`` into the household directory.
+Writes ``tensors_{train,val,test_balanced,test_any,test_missing}.npz`` into the household directory.
 
-* train: ``n_train`` mixed (50/50) queries from the training days without the validation days;
+* train: ``n_train`` mixed (50% balanced, 25% any, 25% missing) queries from the training days without the validation days;
 * val:   ``n_val`` mixed queries from the validation days (the last 5 train days);
 * test_any / test_missing: exactly the queries of ``queries_test_{any,missing}.jsonl``, in file
   order, with their qids.
@@ -13,7 +13,7 @@ Writes ``tensors_{train,val,test_any,test_missing}.npz`` into the household dire
 One set serves every condition: a condition only decides which token blocks the model reads
 (``hb.models.transformer.make_batch``).  Arrays (N queries, padded with -1 for ids, 0 otherwise):
 
-    target, truth, usual, day, tq, p_code (index into queries.P_GLIMPSE), qtype (0 any, 1 missing),
+    target, truth, usual, day, tq, p_code (index into queries.P_GLIMPSE), qtype (0 any, 1 missing, 2 balanced),
     act_now, n_cand, label (index of the truth in cand, -1 if not covered), cand [N, 25],
     moved_from_usual, moved_since_last_seen, last_seen_loc (-1 if never seen today), last_seen_t,
     n_vis, vis_t [N, 4], vis_fresh [N, 4]          the visits, earlier ones first, fresh glimpse last
@@ -37,7 +37,8 @@ import numpy as np
 from hb.data import homer_plus as hp
 from hb.data import queries as Q
 
-TENSOR_VERSION = 1
+TENSOR_VERSION = 2
+QTYPE_INDEX = {"any": 0, "missing": 1, "balanced": 2}
 SLOTS = Q.MAX_VISITS + 1
 PAD_MINUS_ONE = ("lt_loc", "st_obj", "st_loc", "at_act", "cand")
 VARIABLE = {"lt": ("lt_loc", "lt_vis", "lt_seen"), "st": ("st_obj", "st_loc", "st_vis"), "at": ("at_act", "at_t0", "at_t1")}
@@ -85,7 +86,7 @@ def tensorise(queries, acts, with_qid=False):
         out["day"][i] = q["day"]
         out["tq"][i] = q["t_q"]
         out["p_code"][i] = p_index[q["p_glimpse"]]
-        out["qtype"][i] = 1 if q["qtype"] == "missing" else 0
+        out["qtype"][i] = QTYPE_INDEX.get(q["qtype"], 0)
         out["act_now"][i] = act_index[q["act_now"]]
         out["n_cand"][i] = len(cands)
         out["cand"][i, :len(cands)] = cands
@@ -248,7 +249,8 @@ def _usable(path, want, smoke, fingerprint):
         return False
     if all(have.get(k) == v for k, v in want.items()):
         return True
-    return bool(smoke and have.get("fingerprint") == fingerprint)
+    return bool(smoke and have.get("fingerprint") == fingerprint
+                and all(have.get(k) == want.get(k) for k in ("tensor_version", "query_version")))
 
 
 def build_all(data, household, n_train=400000, n_val=20000, seed=0, workers=0, smoke=False, force=False, log=print):
@@ -274,7 +276,7 @@ def build_all(data, household, n_train=400000, n_val=20000, seed=0, workers=0, s
         cfg = dict(want, **extra)
         cfg["build_seconds"] = round(time.time() - t0, 2)
         _save(path, arrays, cfg, log)
-    for qtype in ("any", "missing"):
+    for qtype in Q.TEST_SETS:
         src = os.path.join(hh.dir, "queries_test_%s.jsonl" % qtype)
         path = os.path.join(hh.dir, "tensors_test_%s.npz" % qtype)
         if not os.path.isfile(src):
