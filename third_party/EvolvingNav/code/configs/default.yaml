@@ -1,0 +1,11 @@
+model:
+  base_url: ""
+  api_key: ""
+  model_name: ""
+  timeout: 120
+paths:
+  data: data
+  scenes: scenes
+  habitat_python: python
+  gs_python: python
+  ffmpeg: ffmpeg

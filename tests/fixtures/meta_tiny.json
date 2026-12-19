@@ -1,0 +1,12 @@
+{
+ "objects": ["mug", "plate", "food_cereal", "milk", "bowl", "book", "cellphone", "toothbrush", "remote_control", "mug#2"],
+ "object_classes": ["mug", "plate", "food_cereal", "milk", "bowl", "book", "cellphone", "toothbrush", "remote_control", "mug"],
+ "locations": ["kitchen_cabinet", "sink", "kitchen_table", "fridge", "dishwasher", "coffee_table", "sofa", "desk", "bookshelf", "nightstand", "bathroom_counter", "kitchen_counter", "kitchen_cabinet#2"],
+ "location_classes": ["kitchen_cabinet", "sink", "kitchen_table", "fridge", "dishwasher", "coffee_table", "sofa", "desk", "bookshelf", "nightstand", "bathroom_counter", "kitchen_counter", "kitchen_cabinet"],
+ "location_categories": ["Furniture", "Furniture", "Furniture", "Appliances", "Appliances", "Furniture", "Furniture", "Furniture", "Furniture", "Furniture", "Furniture", "Furniture", "Furniture"],
+ "activities_coarse": ["None", "wake_up", "breakfast", "wash_dishes_breakfast", "reading", "lunch", "put_away_dishes", "watching_tv", "going_to_bed"],
+ "activities_fine": ["None", "wake_up", "breakfast_cereal", "wash_dishes_breakfast", "reading", "lunch_sandwich", "put_away_dishes", "watching_tv", "going_to_bed"],
+ "dynamic_objects": [0, 1, 2, 3, 4, 5, 6, 8, 9],
+ "usual_location": [0, 0, 12, 3, 0, 8, 9, 10, 5, 12],
+ "n_days": {"train": 3, "test": 1}
+}

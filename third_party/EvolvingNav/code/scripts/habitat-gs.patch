@@ -1,0 +1,40 @@
+diff --git a/src/esp/gfx/RenderTarget.cpp b/src/esp/gfx/RenderTarget.cpp
+index fd1dd6b..26c0a1d 100644
+--- a/src/esp/gfx/RenderTarget.cpp
++++ b/src/esp/gfx/RenderTarget.cpp
+@@ -297,7 +297,15 @@ struct RenderTarget::Impl {
+                    "RenderTarget::Impl::readFrameRgba(): this render target "
+                    "was not created with rgba render buffer enabled.", );
+
+-    if (useColorTexture_) {
++    if (hadGaussianCompositeInLastPass_) {
++      glPixelStorei(GL_PACK_ALIGNMENT, 1);
++      glPixelStorei(GL_PACK_ROW_LENGTH, 0);
++      glPixelStorei(GL_PACK_IMAGE_HEIGHT, 0);
++      glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
++      glPixelStorei(GL_PACK_SKIP_ROWS, 0);
++      glPixelStorei(GL_PACK_SKIP_IMAGES, 0);
++      gaussianColorTexture_.image(0, view);
++    } else if (useColorTexture_) {
+       // Read from texture
+       colorTexture_.image(0, view);
+     } else {
+@@ -312,7 +320,17 @@ struct RenderTarget::Impl {
+     CORRADE_ASSERT(flags_ & Flag::DepthTextureAttachment,
+                    "RenderTarget::Impl::readFrameDepth(): this render target "
+                    "was not created with depth texture enabled.", );
+-    if (depthShader_) {
++    if (hadGaussianCompositeInLastPass_) {
++      glPixelStorei(GL_PACK_ALIGNMENT, 1);
++      glPixelStorei(GL_PACK_ROW_LENGTH, 0);
++      glPixelStorei(GL_PACK_IMAGE_HEIGHT, 0);
++      glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
++      glPixelStorei(GL_PACK_SKIP_ROWS, 0);
++      glPixelStorei(GL_PACK_SKIP_IMAGES, 0);
++      glBindTexture(GL_TEXTURE_2D, cudaDepthTexture_.id());
++      glGetTexImage(GL_TEXTURE_2D, 0, GL_RED, GL_FLOAT, view.data());
++      gfx_batch::unprojectDepth(depthUnprojection_, view.pixels<Mn::Float>());
++    } else if (depthShader_) {
+       unprojectDepthGPU();
+       depthUnprojectionFrameBuffer_.mapForRead(UnprojectedDepthBufferAttachment)
+           .read(framebuffer_.viewport(), view);

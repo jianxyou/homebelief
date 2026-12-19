@@ -1,0 +1,89 @@
+{
+"residents": [{"name": "R1", "persona": "retired teacher, early riser"}],
+"rooms": [
+{"name": "kitchen", "places": ["fridge", "kitchen_counter", "sink", "cupboard", "dining_table", "stove", "pantry_shelf"]},
+{"name": "living_room", "places": ["sofa", "coffee_table", "bookshelf", "armchair", "side_table", "windowsill"]},
+{"name": "bedroom", "places": ["bed", "nightstand", "wardrobe", "dresser"]},
+{"name": "bathroom", "places": ["bathroom_sink", "bathroom_cabinet", "towel_rack", "washing_machine", "drying_rack"]},
+{"name": "hallway", "places": ["coat_rack", "shoe_rack", "hall_table"]},
+{"name": "outside", "places": ["outside"]}
+],
+"objects": [
+{"name": "mug", "home": "cupboard"}, {"name": "bowl", "home": "cupboard"}, {"name": "plate", "home": "cupboard"}, {"name": "glass", "home": "cupboard"}, {"name": "teapot", "home": "cupboard"},
+{"name": "cereal_box", "home": "cupboard"}, {"name": "bread", "home": "cupboard"}, {"name": "soup_pot", "home": "cupboard"}, {"name": "frying_pan", "home": "cupboard"},
+{"name": "milk", "home": "fridge"}, {"name": "butter", "home": "fridge"}, {"name": "jam", "home": "fridge"}, {"name": "leftovers_box", "home": "fridge"},
+{"name": "vegetable_basket", "home": "pantry_shelf"}, {"name": "tea_tin", "home": "pantry_shelf"}, {"name": "biscuit_tin", "home": "pantry_shelf"}, {"name": "watering_can", "home": "pantry_shelf"},
+{"name": "cutting_board", "home": "kitchen_counter"}, {"name": "kitchen_knife", "home": "kitchen_counter"},
+{"name": "novel", "home": "bookshelf"}, {"name": "knitting_bag", "home": "bookshelf"}, {"name": "photo_album", "home": "bookshelf"},
+{"name": "crossword_book", "home": "coffee_table"}, {"name": "pencil", "home": "coffee_table"}, {"name": "tv_remote", "home": "coffee_table"},
+{"name": "reading_glasses", "home": "side_table"}, {"name": "tablet", "home": "side_table"}, {"name": "blanket", "home": "armchair"},
+{"name": "pillbox", "home": "nightstand"}, {"name": "alarm_clock", "home": "nightstand"}, {"name": "pajamas", "home": "bed"}, {"name": "cardigan", "home": "wardrobe"}, {"name": "hot_water_bottle", "home": "dresser"},
+{"name": "toothbrush", "home": "bathroom_sink"}, {"name": "hairbrush", "home": "bathroom_cabinet"}, {"name": "hand_cream", "home": "bathroom_cabinet"}, {"name": "towel", "home": "towel_rack"},
+{"name": "keys", "home": "hall_table"}, {"name": "newspaper", "home": "hall_table"}, {"name": "shopping_bag", "home": "coat_rack"}, {"name": "coat", "home": "coat_rack"}, {"name": "umbrella", "home": "coat_rack"}, {"name": "walking_shoes", "home": "shoe_rack"}
+],
+"activities": [
+{"name": "make_bed", "resident": "R1", "window": ["06:00", "06:15"], "prob": 0.9, "duration_min": [5, 10], "variants": [
+{"p": 1.0, "moves": [["glass", "nightstand", "cupboard"], ["novel", "nightstand", "bookshelf"], ["reading_glasses", "nightstand", "side_table"], ["tablet", "nightstand", "side_table"], ["hot_water_bottle", "bed", "dresser"]]}]},
+{"name": "morning_pills", "resident": "R1", "window": ["06:15", "06:40"], "prob": 0.95, "duration_min": [3, 6], "variants": [
+{"p": 1.0, "moves": [["glass", "cupboard", "kitchen_counter"], ["pillbox", "nightstand", "kitchen_counter"], ["pillbox", "kitchen_counter", "nightstand"], ["glass", "kitchen_counter", "sink"]]}]},
+{"name": "morning_tea", "resident": "R1", "window": ["06:40", "07:00"], "prob": 0.9, "duration_min": [10, 20], "variants": [
+{"p": 0.7, "moves": [["teapot", "cupboard", "kitchen_counter"], ["tea_tin", "pantry_shelf", "kitchen_counter"], ["mug", "cupboard", "kitchen_counter"], ["tea_tin", "kitchen_counter", "pantry_shelf"], ["mug", "kitchen_counter", "side_table"]]},
+{"p": 0.3, "moves": [["teapot", "cupboard", "kitchen_counter"], ["tea_tin", "pantry_shelf", "kitchen_counter"], ["mug", "cupboard", "kitchen_counter"], ["tea_tin", "kitchen_counter", "pantry_shelf"], ["mug", "kitchen_counter", "dining_table"], ["newspaper", "hall_table", "dining_table"]]}]},
+{"name": "get_dressed", "resident": "R1", "window": ["06:45", "07:15"], "prob": 1.0, "duration_min": [8, 15], "variants": [
+{"p": 0.7, "moves": [["hairbrush", "bathroom_cabinet", "bathroom_sink"], ["hairbrush", "bathroom_sink", "bathroom_cabinet"], ["cardigan", "wardrobe", "armchair"]]},
+{"p": 0.3, "moves": [["hairbrush", "bathroom_cabinet", "bathroom_sink"], ["hand_cream", "bathroom_cabinet", "bathroom_sink"], ["cardigan", "wardrobe", "bed"]]}]},
+{"name": "breakfast", "resident": "R1", "window": ["07:00", "08:30"], "prob": 0.9, "duration_min": [15, 40], "variants": [
+{"p": 0.6, "moves": [["cereal_box", "cupboard", "dining_table"], ["bowl", "cupboard", "dining_table"], ["milk", "fridge", "dining_table"], ["milk", "dining_table", "fridge"], ["bowl", "dining_table", "sink"]]},
+{"p": 0.4, "moves": [["bread", "cupboard", "kitchen_counter"], ["plate", "cupboard", "dining_table"], ["butter", "fridge", "dining_table"], ["jam", "fridge", "dining_table"], ["butter", "dining_table", "fridge"], ["jam", "dining_table", "fridge"], ["plate", "dining_table", "sink"]]}]},
+{"name": "read_newspaper", "resident": "R1", "window": ["08:30", "10:00"], "prob": 0.8, "duration_min": [20, 45], "variants": [
+{"p": 0.6, "moves": [["newspaper", "hall_table", "side_table"], ["crossword_book", "coffee_table", "side_table"], ["pencil", "coffee_table", "side_table"]]},
+{"p": 0.4, "moves": [["newspaper", "hall_table", "dining_table"], ["reading_glasses", "side_table", "dining_table"], ["pencil", "coffee_table", "dining_table"]]}]},
+{"name": "water_plants", "resident": "R1", "window": ["09:00", "10:30"], "prob": 0.5, "duration_min": [5, 10], "variants": [
+{"p": 1.0, "moves": [["watering_can", "pantry_shelf", "sink"], ["watering_can", "sink", "windowsill"], ["watering_can", "windowsill", "pantry_shelf"]]}]},
+{"name": "laundry", "resident": "R1", "window": ["09:00", "10:30"], "prob": 0.3, "duration_min": [20, 40], "variants": [
+{"p": 1.0, "moves": [["towel", "towel_rack", "washing_machine"], ["pajamas", "bed", "washing_machine"], ["towel", "washing_machine", "drying_rack"], ["pajamas", "washing_machine", "drying_rack"]]}]},
+{"name": "wash_dishes_breakfast", "resident": "R1", "window": ["09:10", "09:50"], "prob": 0.85, "duration_min": [8, 15], "variants": [
+{"p": 1.0, "moves": [["bowl", "sink", "cupboard"], ["plate", "sink", "cupboard"], ["glass", "sink", "cupboard"], ["teapot", "kitchen_counter", "cupboard"], ["cereal_box", "dining_table", "cupboard"], ["bread", "kitchen_counter", "cupboard"]]}]},
+{"name": "go_shopping", "resident": "R1", "window": ["09:30", "11:00"], "prob": 0.55, "duration_min": [50, 90], "variants": [
+{"p": 0.8, "moves": [["coat", "coat_rack", "outside"], ["walking_shoes", "shoe_rack", "outside"], ["keys", "hall_table", "outside"], ["shopping_bag", "coat_rack", "outside"], ["shopping_bag", "outside", "kitchen_counter"], ["keys", "outside", "hall_table"], ["coat", "outside", "coat_rack"], ["walking_shoes", "outside", "shoe_rack"], ["shopping_bag", "kitchen_counter", "coat_rack"]]},
+{"p": 0.2, "moves": [["coat", "coat_rack", "outside"], ["umbrella", "coat_rack", "outside"], ["walking_shoes", "shoe_rack", "outside"], ["keys", "hall_table", "outside"], ["shopping_bag", "coat_rack", "outside"], ["shopping_bag", "outside", "kitchen_counter"], ["keys", "outside", "kitchen_counter"], ["coat", "outside", "coat_rack"], ["umbrella", "outside", "towel_rack"], ["walking_shoes", "outside", "shoe_rack"]]}]},
+{"name": "lunch", "resident": "R1", "window": ["11:45", "12:45"], "prob": 0.95, "duration_min": [35, 60], "variants": [
+{"p": 0.5, "moves": [["soup_pot", "cupboard", "stove"], ["vegetable_basket", "pantry_shelf", "kitchen_counter"], ["vegetable_basket", "kitchen_counter", "pantry_shelf"], ["bowl", "cupboard", "dining_table"], ["bread", "cupboard", "dining_table"], ["bowl", "dining_table", "sink"], ["soup_pot", "stove", "sink"]]},
+{"p": 0.3, "moves": [["leftovers_box", "fridge", "kitchen_counter"], ["plate", "cupboard", "dining_table"], ["glass", "cupboard", "dining_table"], ["leftovers_box", "kitchen_counter", "fridge"], ["plate", "dining_table", "sink"], ["glass", "dining_table", "sink"]]},
+{"p": 0.2, "moves": [["frying_pan", "cupboard", "stove"], ["butter", "fridge", "kitchen_counter"], ["plate", "cupboard", "dining_table"], ["butter", "kitchen_counter", "fridge"], ["bread", "cupboard", "dining_table"], ["plate", "dining_table", "sink"], ["frying_pan", "stove", "sink"]]}]},
+{"name": "afternoon_nap", "resident": "R1", "window": ["13:30", "14:30"], "prob": 0.6, "duration_min": [30, 60], "variants": [
+{"p": 0.7, "moves": [["blanket", "armchair", "sofa"]]},
+{"p": 0.3, "moves": []}]},
+{"name": "wash_dishes_lunch", "resident": "R1", "window": ["13:45", "14:30"], "prob": 0.8, "duration_min": [10, 20], "variants": [
+{"p": 1.0, "moves": [["bowl", "sink", "cupboard"], ["plate", "sink", "cupboard"], ["glass", "sink", "cupboard"], ["soup_pot", "sink", "cupboard"], ["frying_pan", "sink", "cupboard"], ["bread", "dining_table", "cupboard"]]}]},
+{"name": "afternoon_tea", "resident": "R1", "window": ["15:00", "16:00"], "prob": 0.75, "duration_min": [15, 30], "variants": [
+{"p": 0.6, "moves": [["mug", "cupboard", "kitchen_counter"], ["tea_tin", "pantry_shelf", "kitchen_counter"], ["biscuit_tin", "pantry_shelf", "coffee_table"], ["tea_tin", "kitchen_counter", "pantry_shelf"], ["mug", "kitchen_counter", "coffee_table"]]},
+{"p": 0.4, "moves": [["mug", "cupboard", "kitchen_counter"], ["tea_tin", "pantry_shelf", "kitchen_counter"], ["tea_tin", "kitchen_counter", "pantry_shelf"], ["mug", "kitchen_counter", "side_table"]]}]},
+{"name": "knitting", "resident": "R1", "window": ["15:30", "17:00"], "prob": 0.5, "duration_min": [40, 80], "variants": [
+{"p": 0.6, "moves": [["knitting_bag", "bookshelf", "armchair"], ["reading_glasses", "side_table", "armchair"], ["knitting_bag", "armchair", "bookshelf"], ["reading_glasses", "armchair", "side_table"]]},
+{"p": 0.4, "moves": [["knitting_bag", "bookshelf", "sofa"], ["reading_glasses", "side_table", "sofa"], ["tablet", "side_table", "sofa"]]}]},
+{"name": "fold_laundry", "resident": "R1", "window": ["16:30", "17:30"], "prob": 0.8, "duration_min": [5, 10], "variants": [
+{"p": 1.0, "moves": [["towel", "drying_rack", "towel_rack"], ["pajamas", "drying_rack", "bed"]]}]},
+{"name": "video_call_family", "resident": "R1", "window": ["17:00", "18:00"], "prob": 0.4, "duration_min": [15, 30], "variants": [
+{"p": 1.0, "moves": [["tablet", "side_table", "dining_table"], ["reading_glasses", "side_table", "dining_table"], ["tablet", "dining_table", "side_table"]]}]},
+{"name": "dinner", "resident": "R1", "window": ["18:00", "19:00"], "prob": 0.95, "duration_min": [30, 50], "variants": [
+{"p": 0.5, "moves": [["bread", "cupboard", "dining_table"], ["butter", "fridge", "dining_table"], ["plate", "cupboard", "dining_table"], ["kitchen_knife", "kitchen_counter", "dining_table"], ["glass", "cupboard", "dining_table"], ["butter", "dining_table", "fridge"], ["plate", "dining_table", "sink"], ["kitchen_knife", "dining_table", "sink"], ["glass", "dining_table", "sink"]]},
+{"p": 0.3, "moves": [["leftovers_box", "fridge", "kitchen_counter"], ["soup_pot", "cupboard", "stove"], ["bowl", "cupboard", "dining_table"], ["leftovers_box", "kitchen_counter", "fridge"], ["bowl", "dining_table", "sink"], ["soup_pot", "stove", "sink"]]},
+{"p": 0.2, "moves": [["frying_pan", "cupboard", "stove"], ["vegetable_basket", "pantry_shelf", "kitchen_counter"], ["cutting_board", "kitchen_counter", "sink"], ["vegetable_basket", "kitchen_counter", "pantry_shelf"], ["plate", "cupboard", "dining_table"], ["plate", "dining_table", "sink"], ["frying_pan", "stove", "sink"]]}]},
+{"name": "watch_tv", "resident": "R1", "window": ["19:30", "20:30"], "prob": 0.8, "duration_min": [45, 90], "variants": [
+{"p": 0.7, "moves": [["tv_remote", "coffee_table", "sofa"], ["blanket", "armchair", "sofa"], ["biscuit_tin", "pantry_shelf", "coffee_table"]]},
+{"p": 0.3, "moves": [["tv_remote", "coffee_table", "armchair"], ["tablet", "side_table", "armchair"]]}]},
+{"name": "wash_dishes_dinner", "resident": "R1", "window": ["19:50", "20:30"], "prob": 0.9, "duration_min": [10, 20], "variants": [
+{"p": 1.0, "moves": [["plate", "sink", "cupboard"], ["bowl", "sink", "cupboard"], ["glass", "sink", "cupboard"], ["kitchen_knife", "sink", "kitchen_counter"], ["cutting_board", "sink", "kitchen_counter"], ["soup_pot", "sink", "cupboard"], ["frying_pan", "sink", "cupboard"], ["bread", "dining_table", "cupboard"]]}]},
+{"name": "tidy_up_evening", "resident": "R1", "window": ["21:00", "21:45"], "prob": 0.85, "duration_min": [10, 20], "variants": [
+{"p": 0.7, "moves": [["mug", "side_table", "cupboard"], ["biscuit_tin", "coffee_table", "pantry_shelf"], ["tv_remote", "sofa", "coffee_table"], ["blanket", "sofa", "armchair"], ["crossword_book", "side_table", "coffee_table"], ["pencil", "side_table", "coffee_table"], ["newspaper", "side_table", "hall_table"], ["reading_glasses", "sofa", "side_table"], ["knitting_bag", "sofa", "bookshelf"], ["tablet", "sofa", "side_table"], ["keys", "kitchen_counter", "hall_table"], ["shopping_bag", "kitchen_counter", "coat_rack"], ["umbrella", "towel_rack", "coat_rack"], ["cardigan", "armchair", "wardrobe"], ["hairbrush", "bathroom_sink", "bathroom_cabinet"], ["hand_cream", "bathroom_sink", "bathroom_cabinet"]]},
+{"p": 0.3, "moves": [["mug", "side_table", "cupboard"], ["biscuit_tin", "coffee_table", "pantry_shelf"], ["tv_remote", "sofa", "coffee_table"], ["blanket", "sofa", "armchair"]]}]},
+{"name": "evening_reading", "resident": "R1", "window": ["21:15", "22:15"], "prob": 0.7, "duration_min": [20, 45], "variants": [
+{"p": 0.5, "moves": [["novel", "bookshelf", "nightstand"], ["reading_glasses", "side_table", "nightstand"]]},
+{"p": 0.2, "moves": [["novel", "bookshelf", "nightstand"], ["reading_glasses", "side_table", "nightstand"], ["hot_water_bottle", "dresser", "bed"]]},
+{"p": 0.3, "moves": [["novel", "bookshelf", "armchair"], ["reading_glasses", "side_table", "armchair"], ["novel", "armchair", "bookshelf"], ["reading_glasses", "armchair", "side_table"]]}]},
+{"name": "go_to_bed", "resident": "R1", "window": ["22:00", "22:45"], "prob": 1.0, "duration_min": [10, 20], "variants": [
+{"p": 0.6, "moves": [["glass", "cupboard", "nightstand"]]},
+{"p": 0.4, "moves": [["glass", "cupboard", "nightstand"], ["tablet", "side_table", "nightstand"]]}]}
+]
+}

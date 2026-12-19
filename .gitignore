@@ -1,0 +1,22 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.env
+
+# run-time folders at the top of the repo only (hb/data/ is code and must be tracked)
+/data/
+/logs/
+/results/*
+!/results/.gitkeep
+/smoke_out/
+/outbox/
+run_all.out
+slurm-*.out
+
+*.pt
+*.safetensors
+*.npz
+wandb/
+.DS_Store
