@@ -92,6 +92,36 @@ loso() {  # model, short name, held-out household, condition, mode, seed, extra 
   # g. LoRA 8B leave-one-household-out with the habit line; then seeds 1 and 2 of (b)
   for C in SELF HOME; do for H in A B C; do loso "$M8" lora8 "$H" "$C" habits 0 ""; done; done
   for S in 1 2; do for C in SELF HOME; do for H in A B C; do loso "$M8" lora8 "$H" "$C" cold "$S" ""; done; done; done
+  # h. for the hours that are left: 32B on the other two folds; the oracle-activity upper bound in a new home;
+  #    twice the training data; a 14B model
+  for H in B C; do for C in SELF HOME; do loso "$M32" lora32 "$H" "$C" cold 0 "--train-tokens 4000"; done; done
+  for H in A B C; do loso "$M8" lora8 "$H" HOME+ACT cold 0 ""; done
+  for C in SELF HOME; do for H in A B C; do loso "$M8" lora8big "$H" "$C" cold 0 "--n-train 120000"; done; done
+  for C in SELF HOME; do loso "${LORA_MODEL_MID:-Qwen/Qwen3-14B}" lora14 A "$C" cold 0 ""; done
+  # i. only reached if the night is longer than the list above; most useful first
+  #    i1. one training home instead of two, same number of training lines: does a second home help?
+  for X in A B C; do for C in SELF HOME; do
+    tag="lora8_one_${X}_$(slug "$C")_cold"
+    echo "name=$tag $LORA --model $M8 --cond $C --mode cold --train-households $X --test-households $(others "$X") --n-train 60000 --tag $tag"
+  done; done
+  #    i2. smaller models fine-tuned the same way (size curve after fine-tuning); then 14B on the other two folds
+  for M in ${LORA_MODELS_SMALL:-}; do
+    short="lora$(slug "$M" | sed 's/^Qwen3-//; s/B$//; s/\.//g')"      # lora4, lora17, lora06
+    for C in SELF HOME; do for H in A B C; do loso "$M" "$short" "$H" "$C" cold 0 ""; done; done
+  done
+  for H in B C; do for C in SELF HOME; do loso "${LORA_MODEL_MID:-Qwen/Qwen3-14B}" lora14 "$H" "$C" cold 0 ""; done; done
+  #    i3. less training data (20,000 and 6,000 lines): how much data from other homes is needed?
+  for N in 20000 6000; do for C in SELF HOME; do for H in A B C; do
+    loso "$M8" "lora8n$((N / 1000))k" "$H" "$C" cold 0 "--n-train $N"
+  done; done; done
+  #    i4. three passes over the training data instead of one
+  for C in SELF HOME; do for H in A B C; do loso "$M8" lora8ep3 "$H" "$C" cold 0 "--epochs 3"; done; done
+  #    i5. the extra zero-shot models with the habit line
+  for M in ${ZS_MODELS_EXTRA:-}; do
+    echo "name=zsxh_$(slug "$M") $ZS --model $M --n-test 3000 --cond SELF HOME --mode habits"
+  done
+  #    i6. seeds 3 and 4 of (b)
+  for S in 3 4; do for C in SELF HOME; do for H in A B C; do loso "$M8" lora8 "$H" "$C" cold "$S" ""; done; done; done
 } > "$CMDS"
 
 # stop 12 minutes before the end of the night: time for the table and for packing the results

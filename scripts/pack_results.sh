@@ -12,7 +12,18 @@ QUICK=0
 [ "${1:-}" = "--quick" ] && QUICK=1
 STAMP="$(date +%m%d_%H%M)"
 OUT="${HB_OUTBOX:-$HB_ROOT/outbox}"
-mkdir -p "$OUT"
+mkdir -p "$OUT" "$HB_RESULTS"
+
+# Which code produced these results: the commit and any local change. Both go into the small archive.
+if git -C "$HB_ROOT" rev-parse HEAD > /dev/null 2>&1; then
+  {
+    echo "commit: $(git -C "$HB_ROOT" rev-parse HEAD)"
+    echo "packed: $(date '+%F %T') on $(hostname)"
+    echo "files changed since that commit (git status --short):"
+    git -C "$HB_ROOT" status --short
+  } > "$HB_RESULTS/CODE_VERSION.txt" 2>/dev/null
+  git -C "$HB_ROOT" diff > "$HB_RESULTS/local_changes.diff" 2>/dev/null
+fi
 
 # 1. Small: tables, metrics, logs. No model weights, no per-query files.
 if [ "$QUICK" = "1" ]; then SMALL="$OUT/homebelief_results_latest.tar.gz"; else SMALL="$OUT/homebelief_results_$STAMP.tar.gz"; fi

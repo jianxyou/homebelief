@@ -11,7 +11,9 @@ Usage:
 - Each command runs with CUDA_VISIBLE_DEVICES set to one GPU id.
 - The text {HOURS_LEFT} in a command is replaced, when the command starts, by the hours left
   until the deadline (so "--max-hours {HOURS_LEFT}" makes every command stop at the same time).
-- A failed command never stops the queue. Exit codes go to <logdir>/STATUS.tsv.
+- A failed command never stops the queue. It is tried once more after the other commands
+  (--retries 1), which helps when a model was still downloading the first time.
+  Exit codes go to <logdir>/STATUS.tsv; the last line for a name is the one that counts.
 - With --claim-dir DIR, several queues can share one command list: before starting a command
   the queue creates DIR/<name>.claim; if another queue already created it, the command is
   skipped here. (Use a fresh DIR for every submission.)
@@ -67,6 +69,8 @@ def main():
     ap.add_argument("--deadline-epoch", type=float, default=0.0,
                     help="absolute deadline (seconds since 1970); wins over --deadline-hours")
     ap.add_argument("--min-start-minutes", type=float, default=10.0)
+    ap.add_argument("--retries", type=int, default=1,
+                    help="how many times a failed command is tried again, after the other commands")
     ap.add_argument("--claim-dir", default="",
                     help="directory of claim files shared by several queues over the same command list")
     ap.add_argument("--skip-finished", action="store_true",
@@ -90,8 +94,10 @@ def main():
                   flush=True)
         todo = kept
     free = [g for g in gpus for _ in range(max(1, args.per_gpu))]
-    running = []  # (proc, name, gpu, start, logfile)
+    running = []  # (proc, name, gpu, start, logfile, command as written in the file)
     skipped = 0
+    owned = set()   # names this queue has claimed
+    tries = {}
     print("[gpu_queue] %d commands | GPUs %s x %d | %.2f hours to the deadline"
           % (len(todo), " ".join(gpus), max(1, args.per_gpu), (deadline - start_all) / 3600.0), flush=True)
 
@@ -120,18 +126,20 @@ def main():
         left = deadline - time.time()
         can_start = left > args.min_start_minutes * 60
         while todo and free and can_start:
-            name, cmd = todo.pop(0)
-            if not claim(name):
-                print("[gpu_queue] %s is taken by another queue, skipped here" % name, flush=True)
-                continue
+            name, cmd0 = todo.pop(0)
+            if name not in owned:
+                if not claim(name):
+                    print("[gpu_queue] %s is taken by another queue, skipped here" % name, flush=True)
+                    continue
+                owned.add(name)
             gpu = free.pop(0)
-            cmd = cmd.replace("{HOURS_LEFT}", "%.3f" % max((deadline - time.time()) / 3600.0, 0.01))
+            cmd = cmd0.replace("{HOURS_LEFT}", "%.3f" % max((deadline - time.time()) / 3600.0, 0.01))
             env = dict(os.environ, CUDA_VISIBLE_DEVICES=str(gpu))
             log = open(os.path.join(args.logdir, name + ".log"), "a", encoding="utf-8")
             log.write("\n===== %s | gpu %s | %s =====\n%s\n" % (time.ctime(), gpu, name, cmd))
             log.flush()
             proc = subprocess.Popen(["bash", "-c", cmd], env=env, stdout=log, stderr=subprocess.STDOUT)
-            running.append((proc, name, gpu, time.time(), log))
+            running.append((proc, name, gpu, time.time(), log, cmd0))
             print("[gpu_queue] start %s gpu=%s: %s" % (name, gpu, shlex.quote(cmd)[:300]), flush=True)
         if not can_start and todo:
             skipped = len(todo)
@@ -139,14 +147,19 @@ def main():
                 record(name, "-", "skipped_deadline", 0)
             todo = []
         still = []
-        for proc, name, gpu, t0, log in running:
+        for proc, name, gpu, t0, log, cmd0 in running:
             code = proc.poll()
             if code is None:
-                still.append((proc, name, gpu, t0, log))
+                still.append((proc, name, gpu, t0, log, cmd0))
             else:
                 log.close()
                 free.append(gpu)
                 record(name, gpu, code, time.time() - t0)
+                if code != 0 and tries.get(name, 0) < args.retries:
+                    tries[name] = tries.get(name, 0) + 1
+                    todo.append((name, cmd0))
+                    print("[gpu_queue] %s failed; it will be tried once more after the other commands" % name,
+                          flush=True)
         running = still
         if todo or running:
             time.sleep(2)

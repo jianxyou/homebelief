@@ -16,7 +16,10 @@ cd "${SLURM_SUBMIT_DIR:-$PWD}"
 # module load cuda
 # The Python environment made by scripts/setup_env.sh (.venv in the repo) is picked up automatically.
 
+# Your settings from PLAN.md step 0 (where the data and the model cache are, how many hours).
+[ -f my_env.sh ] && source my_env.sh
+
 # Hours the jobs may use. Keep it about 30 minutes below --time so everything stops cleanly.
-export HB_NIGHT_HOURS=10
+export HB_NIGHT_HOURS="${HB_NIGHT_HOURS:-10}"
 
 bash scripts/run_all.sh

@@ -13,6 +13,9 @@ venv/
 /smoke_out/
 /outbox/
 run_all.out
+nohup.out
+/.pip_cache/
+my_env.sh
 slurm-*.out
 
 *.pt

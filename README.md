@@ -2,17 +2,19 @@
 
 Thank you for running this. Everything is scripted: you set up once, run a short check, submit one job, and send back a small archive in the morning.
 
+**If you are the one running it (a person, or a coding agent on that machine): follow [PLAN.md](PLAN.md).** It has every step, what you should see at each one, and what to do when something fails. This README is the short overview.
+
 **What it does.** A robot remembers where household objects are while people move them. We test whether a model that looks at the whole home ("what else changed today?") predicts where an unseen object went better than a model that only tracks that one object. One job keeps all 8 GPUs of one node busy for the night:
 
 | Job | What | GPUs at the start |
 |---|---|---|
-| 0 | Prepare the data (CPU, about 10 minutes) | none |
-| 1 | Small Transformers on the HOMER+ household dataset | 0 |
-| 2 | Open language models (Qwen3 from 0.6B to 32B, and phi-4) on the same task: zero-shot and LoRA fine-tuning. One queue, most important runs first | 1 to 7 |
+| 0 | Prepare the data (CPU, about a minute) | none |
+| 1 | Small Transformers on the HOMER+ household dataset (96 runs) | 0 |
+| 2 | Open language models (Qwen3 from 0.6B to 32B, and phi-4) on the same task: zero-shot and LoRA fine-tuning. One queue of 114 runs, most important first | 1 to 7 |
 
 When job 1 ends, its GPU takes the next run from the job 2 queue, so none sits idle.
 
-**What it needs.** One node with 8 GPUs, as many CPU cores as the node gives, about 200 GB of disk (170 GB of it for models), and internet on the machine where you do steps 1 and 2. The job itself never uses the network.
+**What it needs.** One node with 8 GPUs, as many CPU cores as the node gives, about 250 GB of disk (160 GB of it for models), and internet on the machine where you do steps 1 and 2. The job itself never uses the network.
 
 ## Steps
 
@@ -48,10 +50,10 @@ Settings live in `configs/tonight.env`, and every one of them can also be set fr
 |---|---|
 | `HB_NIGHT_HOURS` | Hours the node is available. Keep it about 30 minutes below the job's time limit so everything stops cleanly. Also set in the sbatch file. |
 | `HF_HOME` | Model cache. |
-| `HB_DATA` | Where data goes (about 20 GB). |
+| `HB_DATA` | Where data goes (about 10 GB). |
 | `HB_RAW` | The HOMER_PLUS checkout, if it is not under `HB_DATA`. |
 
-If you exported `HF_HOME`, `HB_DATA` or `HB_RAW` in step 2, export the same values before the smoke test and in the sbatch file.
+Put the ones you need as `export` lines into a file `my_env.sh` in the repo root. Every script reads it by itself.
 
 ## While it runs
 
@@ -72,24 +74,25 @@ Everything to send back is in `outbox/`:
 |---|---|---|
 | `homebelief_results_*.tar.gz` | small | Tables, metrics, logs. **Send this first.** |
 | `homebelief_preds_*.tar.gz` | under 1 GB | Per-query predictions of every run. |
-| `homebelief_adapters_*.tar` | a few GB | The fine-tuned LoRA adapters. |
+| `homebelief_adapters_*.tar` | up to about 25 GB | The fine-tuned LoRA adapters. Send only if asked, but keep it. |
 
 If the job was cut off before it finished, nothing is lost. Run `bash scripts/pack_results.sh` to build the archives from what was done.
 
 ## If something goes wrong
 
 - **The jobs are independent.** If one fails, the others keep running. Each has its own log in `logs/`.
-- **It is safe to run again.** Finished work is skipped, so resubmitting continues where it stopped.
+- **It is safe to run again.** Finished work is skipped, so resubmitting continues where it stopped. Stop the old run first (`scancel`, or `bash scripts/stop_all.sh` without SLURM): two copies at once would run the same commands on the same GPUs.
 - **GPU ids.** The jobs assume the eight GPUs are numbered 0 to 7 inside the job. If your cluster numbers them differently, change the `JOB*_GPUS` lines in `configs/tonight.env`.
-- **A model fails to download.** Only the runs that use that model fail. To use other models, change `ZS_MODELS`, `ZS_MODELS_EXTRA`, `LORA_MODEL` or `LORA_MODEL_BIG` in `configs/tonight.env` and run `scripts/prefetch_models.sh` again.
+- **A model fails to download.** Only the runs that use that model fail. To use other models, change `ZS_MODELS`, `ZS_MODELS_EXTRA`, `LORA_MODEL`, `LORA_MODEL_BIG`, `LORA_MODEL_MID` or `LORA_MODELS_SMALL` in `configs/tonight.env` and run `scripts/prefetch_models.sh` again.
 - **Less time than planned.** Lower `HB_NIGHT_HOURS`. The most important runs go first.
 - **Fewer than 8 GPUs.** Give the jobs the ids you have, for example with 4 GPUs: `JOB1_GPUS=0 JOB2_GPUS="1 2 3"`.
 
 ## Layout
 
 ```
+PLAN.md                the runbook: every step, what to expect, what to do when something fails
 configs/tonight.env    settings
-scripts/               setup, data and model download, smoke test, the jobs, packing
+scripts/               setup, data and model download, smoke test, the jobs, packing, stop
 slurm/run_all.sbatch   job script template
 hb/                    our code (data, small models, language-model code)
 docs/SPEC.md           what exactly is computed

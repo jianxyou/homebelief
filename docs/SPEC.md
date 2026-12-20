@@ -260,3 +260,23 @@ Added 12/19 18:15, before any run, for the extra runs:
   under HOME, and stays below leave-one-household-out. Above leave-one-household-out would be a
   surprise worth a paper section; below zero-shot would mean the imagined homes teach the wrong
   habits.
+
+Added 12/19 19:15, before any run, for group (i) at the end of the job 2 list: 63 runs that fill
+the night if the first 51 finish early (see `scripts/job2_llm.sh`). All statements are about
+`balanced` queries, the metric `auc_away` and the held-out home. One AUC point is 0.01.
+
+- **One training home instead of two** (`lora8_one_*`, same number of training lines): under HOME,
+  two homes beat one by at least 2 AUC points in at least 4 of the 6 (training home, test home)
+  pairs; under SELF the difference stays within 2 points. Reason: a second home shows a second
+  schedule, which pushes the model from the clock towards the other objects.
+- **Smaller models fine-tuned** (`lora4`, `lora17`, `lora06`): `HOME - SELF` at 0.6B is at least
+  half of `HOME - SELF` at 8B. Fine-tuning makes size matter much less than zero-shot does.
+- **Less training data** (`lora8n20k`, `lora8n6k`): with 6,000 lines, `HOME - SELF` is still at
+  least half of what it is with 60,000.
+- **Three passes over the data** (`lora8ep3`): within 1.5 AUC points of one pass under HOME.
+- **Seeds 3 and 4:** over the five seeds, the standard deviation of `auc_away` is under 1 point.
+
+Note on the first paragraph of this section: its Top-1 numbers were written before the data check
+of section 6d, which showed that the first candidate is right on about 95% of `any` and `missing`
+queries. They no longer apply. The statements about `HOME - SELF` carry over to `balanced` and
+`auc_away`.

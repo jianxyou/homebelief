@@ -278,7 +278,7 @@ def build(runs_dir, out_path=None, log=None):
              "is away from its usual place and half when it is there, and the robot has not looked at the usual place. "
              "Always answering \"the usual place\" scores 50% Top-1. `AUC away` (0.5 = chance, 1 = perfect) says how "
              "well a method tells the two cases apart: it is the AUC of 1 − P(usual place) for \"the object is away\"; "
-             "ObjFreq is at 0.5 by construction. `any` and `missing` are the two older test sets, where the first "
+             "ObjFreq knows neither the clock nor the sightings: it is above 0.5 only because the glimpse rules out some of the other places. `any` and `missing` are the two older test sets, where the first "
              "candidate is right most of the time.")
     L.append("")
     L += main_tables(households, methods) if households else ["No finished run yet.", ""]
